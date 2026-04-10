@@ -6,7 +6,11 @@ on:
       image_tag:
         required: true
         type: string
-
+      
+      environment: 
+        required: true
+        type: string
+        
       aws_region:
         required: false
         type: string
@@ -39,6 +43,7 @@ on:
 
 jobs:
   deploy:
+    environment: ${{ inputs.environment }}
     runs-on: ubuntu-latest
 
     env:
