@@ -1,0 +1,7 @@
+name: CD deploy to EKS 
+
+on: 
+  workflow_dispatch: 
+  inupts: 
+    image_tag: 
+      required: true 
