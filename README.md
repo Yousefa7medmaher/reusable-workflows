@@ -1,16 +1,15 @@
-# 🚀 Reusable Workflows
+# Reusable Workflows
 
 This repository contains reusable GitHub Actions workflows to standardize CI/CD across multiple projects.
 It is mainly designed to simplify deployments to **AWS EKS (Kubernetes)** using GitHub Actions.
 
 ---
 
-## 📦 What's Inside
+## What's Inside
 
-### 🔁 Reusable CD Workflow (EKS)
+### Reusable CD Workflow (EKS)
 
 A generic deployment workflow that:
-
 - Deploys Kubernetes manifests from `/k8s`
 - Updates image tags dynamically
 - Uses AWS EKS
@@ -18,22 +17,22 @@ A generic deployment workflow that:
 
 ---
 
-## ⚙️ Features
+## Features
 
 | Feature | Status |
 |---|---|
-| Reusable workflows (`workflow_call`) | ✅ |
-| AWS authentication (Access Key + Secret) | ✅ |
-| Kubernetes deployments (`kubectl`) | ✅ |
-| ECR image support | ✅ |
-| Environment-based deployments (dev / staging / prod) | ✅ |
-| Simple YAML-based configuration | ✅ |
-| Helm required | ❌ |
-| External GitOps dependency | ❌ |
+| Reusable workflows (`workflow_call`) | Yes |
+| AWS authentication (Access Key + Secret) | Yes |
+| Kubernetes deployments (`kubectl`) | Yes |
+| ECR image support | Yes |
+| Environment-based deployments (dev / staging / prod) | Yes |
+| Simple YAML-based configuration | Yes |
+| Helm required | No |
+| External GitOps dependency | No |
 
 ---
 
-## 🚀 How It Works
+## How It Works
 
 ### 1. Build your Docker image (CI pipeline)
 
@@ -65,7 +64,7 @@ jobs:
 
 ---
 
-## 📁 Expected Project Structure (Target Repo)
+## Expected Project Structure (Target Repo)
 
 Your application repo should have:
 
@@ -85,7 +84,7 @@ image: IMAGE_PLACEHOLDER
 
 ---
 
-## 🔐 Required Secrets
+## Required Secrets
 
 Each consuming repository must define the following secrets:
 
@@ -97,7 +96,7 @@ Each consuming repository must define the following secrets:
 
 ---
 
-## 🌍 Required Inputs
+## Required Inputs
 
 | Input | Description |
 |---|---|
@@ -109,16 +108,16 @@ Each consuming repository must define the following secrets:
 
 ---
 
-## ⚠️ Notes
+## Notes
 
-- This setup is designed for **simplicity and speed**
-- It does **not** use Helm or GitOps tools
-- Suitable for **small to medium** microservices architectures
+- This setup is designed for simplicity and speed
+- It does not use Helm or GitOps tools
+- Suitable for small to medium microservices architectures
 - For advanced setups, consider [Helm](https://helm.sh/) or [ArgoCD](https://argo-cd.readthedocs.io/)
 
 ---
 
-## 📌 Example Use Case
+## Example Use Case
 
 - Multiple microservices
 - Same deployment pattern
@@ -127,12 +126,12 @@ Each consuming repository must define the following secrets:
 
 ---
 
-## 🧠 Goal
+## Goal
 
-Avoid rewriting CI/CD pipelines for every service by using a **single reusable deployment workflow**.
+Avoid rewriting CI/CD pipelines for every service by using a single reusable deployment workflow.
 
 ---
 
-## 📄 License
+## License
 
 [MIT](LICENSE)
