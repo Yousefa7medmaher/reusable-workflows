@@ -1,137 +1,108 @@
 # Reusable Workflows
 
-This repository contains reusable GitHub Actions workflows to standardize CI/CD across multiple projects.
-It is mainly designed to simplify deployments to **AWS EKS (Kubernetes)** using GitHub Actions.
+Shared GitHub Actions workflows used by all of my repositories (personal and organization repos).
+Each repository keeps a small caller file in `.github/workflows/` and the real logic lives here,
+so a fix in this repo reaches every project.
 
----
+## Workflows
 
-## What's Inside
+| Workflow | What it does | Main inputs |
+|---|---|---|
+| `node-ci.yml` | Detects npm / pnpm / yarn, installs, runs `lint`, `test`, `build` when the script exists | `working-directory`, `node-version`, `fail-on-lint`, `fail-on-test` |
+| `python-ci.yml` | Installs requirements, byte-compiles, `ruff`, `pytest` (passes when there are no tests) | `working-directory`, `python-version`, `fail-on-lint` |
+| `php-ci.yml` | `composer install`, `php -l` on every file, PHPUnit when configured | `working-directory`, `php-version` |
+| `go-ci.yml` | `go vet`, `go build`, `go test -race` | `working-directory` |
+| `terraform-ci.yml` | `terraform fmt -check` and `init -backend=false` + `validate` for every folder with `.tf` files | `working-directory`, `terraform-version`, `fail-on-fmt` |
+| `docker-build.yml` | Builds the image with cache; pushes to ECR or GHCR on push events only | `context`, `dockerfile`, `image-name`, `push`, `registry`, `aws-role-arn` |
+| `shell-ci.yml` | `shellcheck` on every `*.sh` | `severity` |
+| `security-scan.yml` | `gitleaks` secret scan + `actionlint` on the repo's workflows | `fail-on-secrets`, `scan-history`, `fail-on-workflow-lint` |
+| `deploy-eks.yml` | Renders `k8s/` manifests with the ECR image, `kubectl apply`, waits for rollout | `image_tag`, `environment`, `cluster_name`, `service_name`, `repo_name` |
 
-### Reusable CD Workflow (EKS)
+All workflows are called with `@v1`. `v1` is moved forward on compatible changes; breaking changes get `v2`.
 
-A generic deployment workflow that:
-- Deploys Kubernetes manifests from `/k8s`
-- Updates image tags dynamically
-- Uses AWS EKS
-- Verifies deployment rollout
+## Usage
 
----
+### Node.js service with Docker image pushed to ECR
 
-## Features
+```yaml
+name: CI
 
-| Feature | Status |
-|---|---|
-| Reusable workflows (`workflow_call`) | Yes |
-| AWS authentication (Access Key + Secret) | Yes |
-| Kubernetes deployments (`kubectl`) | Yes |
-| ECR image support | Yes |
-| Environment-based deployments (dev / staging / prod) | Yes |
-| Simple YAML-based configuration | Yes |
-| Helm required | No |
-| External GitOps dependency | No |
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 
----
+permissions:
+  contents: read
 
-## How It Works
+jobs:
+  node:
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@v1
+    with:
+      node-version: "20"
 
-### 1. Build your Docker image (CI pipeline)
+  security:
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/security-scan.yml@v1
 
-Push your image to Amazon ECR:
-
+  docker:
+    needs: node
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/docker-build.yml@v1
+    with:
+      image-name: my-service
+      registry: ecr
+      push: ${{ github.ref_name == 'main' }}
+      environment: production
+    secrets:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 ```
-123456789.dkr.ecr.us-east-1.amazonaws.com/my-app:1.0.0
+
+### Monorepo (several folders)
+
+```yaml
+jobs:
+  node:
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [backend, frontend]
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@v1
+    with:
+      working-directory: ${{ matrix.dir }}
 ```
 
-### 2. Call the reusable workflow
-
-Example usage in another repo:
+### Deploy to EKS
 
 ```yaml
 jobs:
   deploy:
-    uses: your-org/reusable-workflows/.github/workflows/cd-eks.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/deploy-eks.yml@v1
     with:
-      image_tag: "1.0.0"
-      cluster_name: "my-eks-cluster"
-      namespace: "default"
-      service_name: "my-service"
-      repo_name: "my-repo"
+      image_tag: ${{ inputs.image_tag }}
+      environment: production
+      cluster_name: my-cluster
+      service_name: auth-service
+      repo_name: auth-service
+      # aws_role_arn: arn:aws:iam::123456789012:role/github-deploy   # OIDC, recommended
     secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
 ```
 
----
-
-## Expected Project Structure (Target Repo)
-
-Your application repo should have:
-
-```
-k8s/
-  deployment.yaml
-  service.yaml
-```
-
-Inside `deployment.yaml`, use the following placeholder:
-
-```yaml
-image: IMAGE_PLACEHOLDER
-```
-
-> The workflow will replace it automatically with the correct ECR image.
-
----
-
-## Required Secrets
-
-Each consuming repository must define the following secrets:
-
-| Secret | Description |
-|---|---|
-| `AWS_ACCESS_KEY_ID` | AWS access key for authentication |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key for authentication |
-| `AWS_ACCOUNT_ID` | AWS account ID for ECR image path |
-
----
-
-## Required Inputs
-
-| Input | Description |
-|---|---|
-| `image_tag` | Docker image tag |
-| `cluster_name` | EKS cluster name |
-| `namespace` | Kubernetes namespace |
-| `service_name` | Deployment name |
-| `repo_name` | ECR repository name |
-
----
+The target repo needs a `k8s/` folder whose Deployment uses `image: IMAGE_PLACEHOLDER`.
 
 ## Notes
 
-- This setup is designed for simplicity and speed
-- It does not use Helm or GitOps tools
-- Suitable for small to medium microservices architectures
-- For advanced setups, consider [Helm](https://helm.sh/) or [ArgoCD](https://argo-cd.readthedocs.io/)
-
----
-
-## Example Use Case
-
-- Multiple microservices
-- Same deployment pattern
-- Centralized CD logic
-- Faster onboarding for new services
-
----
-
-## Goal
-
-Avoid rewriting CI/CD pipelines for every service by using a single reusable deployment workflow.
-
----
-
-## License
-
-[MIT](LICENSE)
+- A called workflow can't get more token permissions than the caller job gives it.
+  Jobs that call `docker-build.yml` or `deploy-eks.yml` must grant `packages: write` / `id-token: write`.
+- For AWS, prefer `aws-role-arn` (GitHub OIDC) over long-lived access keys.
+- `security-scan.yml` fails when it finds a committed secret. Rotate the secret, then remove it from the repo.

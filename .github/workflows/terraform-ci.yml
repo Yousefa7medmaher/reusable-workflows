@@ -1,0 +1,56 @@
+name: Terraform CI
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Folder to scan for Terraform root modules
+        type: string
+        default: "."
+      terraform-version:
+        type: string
+        default: "1.9.8"
+      fail-on-fmt:
+        description: Fail when terraform fmt finds unformatted files
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: terraform (${{ inputs.working-directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Format check
+        continue-on-error: ${{ !inputs.fail-on-fmt }}
+        run: terraform fmt -check -recursive -diff
+
+      - name: Validate every folder with .tf files
+        shell: bash
+        run: |
+          status=0
+          dirs=$(find . -name '*.tf' -not -path '*/.terraform/*' -printf '%h\n' | sort -u)
+          for d in $dirs; do
+            echo "::group::validate $d"
+            if (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color); then
+              echo "ok: $d"
+            else
+              echo "::error::terraform validate failed in $d"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status

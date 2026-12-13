@@ -1,0 +1,66 @@
+name: Security scan
+
+on:
+  workflow_call:
+    inputs:
+      fail-on-secrets:
+        description: Fail the job when a committed secret is found
+        type: boolean
+        default: true
+      fail-on-workflow-lint:
+        description: Fail the job when actionlint finds problems in .github/workflows
+        type: boolean
+        default: false
+      scan-history:
+        description: Scan full git history instead of the current files only
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: 8.24.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.scan-history && 0 || 1 }}
+
+      - name: Install gitleaks
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/gitleaks" version
+
+      - name: Scan
+        continue-on-error: ${{ !inputs.fail-on-secrets }}
+        shell: bash
+        run: |
+          if [ "${{ inputs.scan-history }}" = "true" ]; then
+            gitleaks git --redact --no-banner --verbose .
+          else
+            gitleaks dir --redact --no-banner --verbose .
+          fi
+
+  workflows:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: actionlint
+        continue-on-error: ${{ !inputs.fail-on-workflow-lint }}
+        shell: bash
+        run: |
+          if [ ! -d .github/workflows ]; then echo "No workflows"; exit 0; fi
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color -shellcheck=

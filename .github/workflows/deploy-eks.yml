@@ -1,0 +1,123 @@
+name: Deploy to EKS
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        description: Image tag to deploy
+        type: string
+        required: true
+      environment:
+        description: GitHub environment (dev, staging, production)
+        type: string
+        required: true
+      cluster_name:
+        type: string
+        required: true
+      service_name:
+        description: Kubernetes Deployment name to wait for
+        type: string
+        required: true
+      repo_name:
+        description: ECR repository name
+        type: string
+        required: true
+      namespace:
+        type: string
+        default: default
+      aws_region:
+        type: string
+        default: us-east-1
+      manifests_dir:
+        description: Folder with the Kubernetes manifests
+        type: string
+        default: k8s
+      image_placeholder:
+        description: Text in the manifests that is replaced with the full image
+        type: string
+        default: IMAGE_PLACEHOLDER
+      kubectl_version:
+        type: string
+        default: v1.31.4
+      aws_role_arn:
+        description: IAM role for GitHub OIDC. When empty, AWS keys from secrets are used
+        type: string
+        default: ""
+      rollout_timeout:
+        type: string
+        default: 5m
+    secrets:
+      AWS_ACCOUNT_ID:
+        required: true
+      AWS_ACCESS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-eks-${{ inputs.environment }}-${{ inputs.service_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    env:
+      AWS_REGION: ${{ inputs.aws_region }}
+      CLUSTER_NAME: ${{ inputs.cluster_name }}
+      NAMESPACE: ${{ inputs.namespace }}
+      SERVICE_NAME: ${{ inputs.service_name }}
+      REPO_NAME: ${{ inputs.repo_name }}
+      MANIFESTS_DIR: ${{ inputs.manifests_dir }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      PLACEHOLDER: ${{ inputs.image_placeholder }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        if: inputs.aws_role_arn != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Configure AWS credentials (access keys)
+        if: inputs.aws_role_arn == ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ inputs.kubectl_version }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER_NAME"
+
+      - name: Render manifests
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          IMAGE="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${REPO_NAME}:${IMAGE_TAG}"
+          echo "Deploying ${REPO_NAME}:${IMAGE_TAG} to ${CLUSTER_NAME}/${NAMESPACE}"
+          find "$MANIFESTS_DIR" -type f \( -name '*.yaml' -o -name '*.yml' \) \
+            -exec sed -i "s|${PLACEHOLDER}|${IMAGE}|g" {} +
+
+      - name: Apply manifests
+        run: kubectl apply -n "$NAMESPACE" -f "$MANIFESTS_DIR/"
+
+      - name: Wait for rollout
+        run: kubectl rollout status "deployment/$SERVICE_NAME" -n "$NAMESPACE" --timeout=${{ inputs.rollout_timeout }}
+
+      - name: Show state on failure
+        if: failure()
+        run: |
+          kubectl get pods -n "$NAMESPACE" -o wide || true
+          kubectl describe "deployment/$SERVICE_NAME" -n "$NAMESPACE" || true

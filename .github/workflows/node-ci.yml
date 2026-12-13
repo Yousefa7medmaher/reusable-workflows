@@ -1,0 +1,114 @@
+name: Node.js CI
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Folder that contains package.json
+        type: string
+        default: "."
+      node-version:
+        description: Node.js version. Empty means .nvmrc / .node-version, otherwise 20
+        type: string
+        default: ""
+      run-lint:
+        type: boolean
+        default: true
+      run-test:
+        type: boolean
+        default: true
+      run-build:
+        type: boolean
+        default: true
+      fail-on-lint:
+        description: Fail the job when the lint script fails
+        type: boolean
+        default: true
+      fail-on-test:
+        description: Fail the job when the test script fails
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: node (${{ inputs.working-directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect package manager and Node version
+        id: detect
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then pm=pnpm; lock=pnpm-lock.yaml
+          elif [ -f yarn.lock ]; then pm=yarn; lock=yarn.lock
+          elif [ -f package-lock.json ]; then pm=npm; lock=package-lock.json
+          else pm=npm; lock=""
+          fi
+          ver="${{ inputs.node-version }}"
+          if [ -z "$ver" ]; then
+            if [ -f .nvmrc ]; then ver=$(tr -d 'v \n' < .nvmrc)
+            elif [ -f .node-version ]; then ver=$(tr -d 'v \n' < .node-version)
+            else ver=20
+            fi
+          fi
+          {
+            echo "pm=$pm"
+            echo "lock=$lock"
+            echo "version=$ver"
+          } >> "$GITHUB_OUTPUT"
+          echo "Using $pm with Node $ver (lockfile: ${lock:-none})"
+
+      - name: Set up pnpm
+        if: steps.detect.outputs.pm == 'pnpm'
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.detect.outputs.version }}
+          cache: ${{ steps.detect.outputs.lock != '' && steps.detect.outputs.pm || '' }}
+          cache-dependency-path: ${{ steps.detect.outputs.lock != '' && format('{0}/{1}', inputs.working-directory, steps.detect.outputs.lock) || '' }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          case "${{ steps.detect.outputs.pm }}" in
+            pnpm) pnpm install --frozen-lockfile ;;
+            yarn) yarn install --frozen-lockfile || yarn install --immutable ;;
+            npm)  if [ -n "${{ steps.detect.outputs.lock }}" ]; then npm ci; else npm install --no-audit --no-fund; fi ;;
+          esac
+
+      - name: Find scripts
+        id: scripts
+        shell: bash
+        run: |
+          node -e '
+            const s = require("./package.json").scripts || {};
+            const real = (n) => s[n] && !/no test specified/.test(s[n]);
+            for (const n of ["lint", "test", "build"]) console.log(`${n}=${real(n) ? "true" : "false"}`);
+          ' >> "$GITHUB_OUTPUT"
+
+      - name: Lint
+        if: inputs.run-lint && steps.scripts.outputs.lint == 'true'
+        continue-on-error: ${{ !inputs.fail-on-lint }}
+        run: ${{ steps.detect.outputs.pm }} run lint
+
+      - name: Test
+        if: inputs.run-test && steps.scripts.outputs.test == 'true'
+        continue-on-error: ${{ !inputs.fail-on-test }}
+        env:
+          CI: "true"
+        run: ${{ steps.detect.outputs.pm }} run test
+
+      - name: Build
+        if: inputs.run-build && steps.scripts.outputs.build == 'true'
+        run: ${{ steps.detect.outputs.pm }} run build

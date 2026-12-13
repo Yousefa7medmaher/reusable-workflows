@@ -1,0 +1,60 @@
+name: PHP CI
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: "."
+      php-version:
+        type: string
+        default: "8.2"
+      run-test:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: php (${{ inputs.working-directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: none
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f composer.json ]; then
+            composer install --no-interaction --prefer-dist --no-progress
+          fi
+
+      - name: Syntax check
+        shell: bash
+        run: |
+          find . -name '*.php' -not -path './vendor/*' -not -path './node_modules/*' -print0 \
+            | xargs -0 -n1 -P4 php -l > /dev/null
+
+      - name: Test
+        if: inputs.run-test
+        shell: bash
+        run: |
+          if [ -f artisan ] && [ -f .env.example ] && [ ! -f .env ]; then
+            cp .env.example .env
+            php artisan key:generate --ansi || true
+          fi
+          if [ -x vendor/bin/phpunit ] && { [ -f phpunit.xml ] || [ -f phpunit.xml.dist ]; }; then
+            vendor/bin/phpunit
+          else
+            echo "No PHPUnit setup found"
+          fi
