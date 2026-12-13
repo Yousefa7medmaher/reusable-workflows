@@ -10,6 +10,10 @@ on:
       terraform-version:
         type: string
         default: latest
+      exclude:
+        description: Regex of folders to skip (child modules are validated through the roots that use them)
+        type: string
+        default: "(^|/)modules/"
       fail-on-fmt:
         description: Fail when terraform fmt finds unformatted files
         type: boolean
@@ -40,10 +44,15 @@ jobs:
 
       - name: Validate every folder with .tf files
         shell: bash
+        env:
+          EXCLUDE: ${{ inputs.exclude }}
         run: |
           status=0
-          dirs=$(find . -name '*.tf' -not -path '*/.terraform/*' -printf '%h\n' | sort -u)
-          for d in $dirs; do
+          while IFS= read -r d; do
+            if [ -n "$EXCLUDE" ] && printf '%s/\n' "$d" | grep -Eq "$EXCLUDE"; then
+              echo "skip: $d"
+              continue
+            fi
             echo "::group::validate $d"
             if (cd "$d" && terraform init -backend=false -input=false -no-color >/dev/null && terraform validate -no-color); then
               echo "ok: $d"
@@ -52,5 +61,5 @@ jobs:
               status=1
             fi
             echo "::endgroup::"
-          done
+          done < <(find . -name '*.tf' -not -path '*/.terraform/*' -printf '%h\n' | sort -u)
           exit $status
