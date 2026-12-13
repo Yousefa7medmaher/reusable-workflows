@@ -15,28 +15,43 @@ on:
         type: string
         required: true
       push:
-        description: Push the image (only happens on push events, never on PRs)
+        description: Push the image (only happens on push/dispatch events, never on PRs)
         type: boolean
         default: false
       registry:
-        description: "ecr or ghcr"
+        description: "ghcr, ecr or dockerhub"
         type: string
         default: ghcr
+      dockerhub-namespace:
+        description: Docker Hub user or org (registry=dockerhub)
+        type: string
+        default: ""
       aws-region:
         type: string
         default: us-east-1
       aws-role-arn:
-        description: IAM role for GitHub OIDC. When empty, AWS keys from secrets are used
+        description: IAM role for GitHub OIDC (registry=ecr). When empty, AWS keys from secrets are used
         type: string
         default: ""
       environment:
-        description: GitHub environment for the push job (for protected secrets)
+        description: GitHub environment for the job when it pushes (for protected secrets)
         type: string
         default: ""
+      scan-image:
+        description: Scan the built image with Trivy
+        type: boolean
+        default: false
+      scan-severity:
+        type: string
+        default: CRITICAL
     secrets:
       AWS_ACCESS_KEY_ID:
         required: false
       AWS_SECRET_ACCESS_KEY:
+        required: false
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
         required: false
     outputs:
       image:
@@ -97,16 +112,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log in to Docker Hub
+        if: steps.mode.outputs.push == 'true' && inputs.registry == 'dockerhub'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Image tags
         id: meta
         shell: bash
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+          DOCKERHUB_NAMESPACE: ${{ inputs.dockerhub-namespace }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          if [ "${{ inputs.registry }}" = "ecr" ] && [ -n "${{ steps.ecr.outputs.registry }}" ]; then
-            base="${{ steps.ecr.outputs.registry }}/${{ inputs.image-name }}"
-          else
-            owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-            base="ghcr.io/${owner}/${{ inputs.image-name }}"
-          fi
+          case "$REGISTRY" in
+            ecr)       base="${ECR_REGISTRY:-ecr.local}/${IMAGE_NAME}" ;;
+            dockerhub) base="${DOCKERHUB_NAMESPACE:-$OWNER}/${IMAGE_NAME}" ;;
+            *)         base="ghcr.io/${OWNER}/${IMAGE_NAME}" ;;
+          esac
+          base=$(echo "$base" | tr '[:upper:]' '[:lower:]')
           {
             echo "image=${base}:${GITHUB_SHA}"
             echo "tags<<EOF"
@@ -118,11 +146,34 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - uses: docker/build-push-action@v6
+      - name: Build
+        uses: docker/build-push-action@v6
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile != '' && inputs.dockerfile || format('{0}/Dockerfile', inputs.context) }}
-          push: ${{ steps.mode.outputs.push == 'true' }}
+          load: true
+          push: false
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha,scope=${{ inputs.image-name }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
+
+      - name: Scan image (Trivy)
+        if: inputs.scan-image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: ${{ inputs.scan-severity }}
+
+      - name: Push
+        if: steps.mode.outputs.push == 'true'
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while read -r tag; do
+            [ -n "$tag" ] && docker push "$tag"
+          done <<< "$TAGS"

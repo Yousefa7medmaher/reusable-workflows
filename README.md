@@ -13,7 +13,7 @@ so a fix in this repo reaches every project.
 | `php-ci.yml` | `composer install`, `php -l` on every file, PHPUnit when configured | `working-directory`, `php-version` |
 | `go-ci.yml` | `go vet`, `go build`, `go test -race` | `working-directory` |
 | `terraform-ci.yml` | `terraform fmt -check` and `init -backend=false` + `validate` for every folder with `.tf` files | `working-directory`, `terraform-version`, `fail-on-fmt` |
-| `docker-build.yml` | Builds the image with cache; pushes to ECR or GHCR on push events only | `context`, `dockerfile`, `image-name`, `push`, `registry`, `aws-role-arn` |
+| `docker-build.yml` | Builds the image with cache, optional Trivy scan, pushes to GHCR / ECR / Docker Hub on push events only | `context`, `dockerfile`, `image-name`, `push`, `registry`, `dockerhub-namespace`, `aws-role-arn`, `scan-image` |
 | `shell-ci.yml` | `shellcheck` on every `*.sh` | `severity` |
 | `security-scan.yml` | `gitleaks` secret scan + `actionlint` on the repo's workflows | `fail-on-secrets`, `scan-history`, `fail-on-workflow-lint` |
 | `deploy-eks.yml` | Renders `k8s/` manifests with the ECR image, `kubectl apply`, waits for rollout | `image_tag`, `environment`, `cluster_name`, `service_name`, `repo_name` |
