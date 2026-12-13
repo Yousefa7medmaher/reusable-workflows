@@ -9,7 +9,7 @@ on:
         default: "."
       terraform-version:
         type: string
-        default: "1.9.8"
+        default: latest
       fail-on-fmt:
         description: Fail when terraform fmt finds unformatted files
         type: boolean
@@ -27,7 +27,7 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: hashicorp/setup-terraform@v3
         with:

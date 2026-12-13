@@ -27,7 +27,7 @@ jobs:
     env:
       GITLEAKS_VERSION: 8.24.3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ inputs.scan-history && 0 || 1 }}
 
@@ -35,10 +35,39 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+          curl -sSfL --retry 4 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/gitleaks" version
+
+      - name: Default config
+        shell: bash
+        run: |
+          # A repo can ship its own .gitleaks.toml; otherwise use the shared defaults,
+          # which skip dependencies, build output, tests, docs examples and lockfiles.
+          if [ -f .gitleaks.toml ]; then
+            echo "GITLEAKS_CONFIG=$PWD/.gitleaks.toml" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/gitleaks.toml" <<'TOML'
+          [extend]
+          useDefault = true
+
+          [allowlist]
+          description = "shared defaults"
+          paths = [
+            '''(^|/)(node_modules|vendor|dist|build|out|\.next|\.nuxt|coverage|\.terraform)/''',
+            '''(^|/)(tests?|__tests__|__mocks__|fixtures|testdata|spec)/''',
+            '''(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$''',
+            '''(^|/)test_[^/]*\.py$''',
+            '''(^|/)\.env\.(example|sample|template)$''',
+            '''(^|/)certs?/localhost[^/]*$''',
+            '''(^|/)[^/]*manifest\.json$''',
+            '''\.(md|mdx)$''',
+            '''(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|go\.sum)$''',
+          ]
+          TOML
+          echo "GITLEAKS_CONFIG=$RUNNER_TEMP/gitleaks.toml" >> "$GITHUB_ENV"
 
       - name: Scan
         continue-on-error: ${{ !inputs.fail-on-secrets }}
@@ -55,12 +84,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: actionlint
         continue-on-error: ${{ !inputs.fail-on-workflow-lint }}
         shell: bash
         run: |
           if [ ! -d .github/workflows ]; then echo "No workflows"; exit 0; fi
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 "$RUNNER_TEMP"
+          bash <(curl -sSfL --retry 4 --retry-all-errors https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 "$RUNNER_TEMP"
           "$RUNNER_TEMP/actionlint" -color -shellcheck=

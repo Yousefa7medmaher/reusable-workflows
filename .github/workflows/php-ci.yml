@@ -12,6 +12,9 @@ on:
       run-test:
         type: boolean
         default: true
+      fail-on-test:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -25,7 +28,7 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -47,13 +50,19 @@ jobs:
 
       - name: Test
         if: inputs.run-test
+        continue-on-error: ${{ !inputs.fail-on-test }}
         shell: bash
         run: |
           if [ -f artisan ] && [ -f .env.example ] && [ ! -f .env ]; then
             cp .env.example .env
             php artisan key:generate --ansi || true
           fi
-          if [ -x vendor/bin/phpunit ] && { [ -f phpunit.xml ] || [ -f phpunit.xml.dist ]; }; then
+          if [ -f artisan ] && [ -d database ] && [ ! -f database/database.sqlite ]; then
+            touch database/database.sqlite
+          fi
+          if [ -x vendor/bin/pest ]; then
+            vendor/bin/pest
+          elif [ -x vendor/bin/phpunit ] && { [ -f phpunit.xml ] || [ -f phpunit.xml.dist ]; }; then
             vendor/bin/phpunit
           else
             echo "No PHPUnit setup found"

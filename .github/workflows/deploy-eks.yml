@@ -77,7 +77,7 @@ jobs:
       IMAGE_TAG: ${{ inputs.image_tag }}
       PLACEHOLDER: ${{ inputs.image_placeholder }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Configure AWS credentials (OIDC)
         if: inputs.aws_role_arn != ''
