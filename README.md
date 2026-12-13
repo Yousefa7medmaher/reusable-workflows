@@ -18,7 +18,7 @@ so a fix in this repo reaches every project.
 | `security-scan.yml` | `gitleaks` secret scan + `actionlint` on the repo's workflows | `fail-on-secrets`, `scan-history`, `fail-on-workflow-lint` |
 | `deploy-eks.yml` | Renders `k8s/` manifests with the ECR image, `kubectl apply`, waits for rollout | `image_tag`, `environment`, `cluster_name`, `service_name`, `repo_name` |
 
-All workflows are called with `@v1`. `v1` is moved forward on compatible changes; breaking changes get `v2`.
+Callers reference `@main`. For a stable pin, create a `v1` tag and point callers at `@v1`.
 
 ## Usage
 
@@ -38,12 +38,12 @@ permissions:
 
 jobs:
   node:
-    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@v1
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@main
     with:
       node-version: "20"
 
   security:
-    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/security-scan.yml@v1
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/security-scan.yml@main
 
   docker:
     needs: node
@@ -51,7 +51,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/docker-build.yml@v1
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/docker-build.yml@main
     with:
       image-name: my-service
       registry: ecr
@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         dir: [backend, frontend]
-    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@v1
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/node-ci.yml@main
     with:
       working-directory: ${{ matrix.dir }}
 ```
@@ -84,7 +84,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/deploy-eks.yml@v1
+    uses: Yousefa7medmaher/reusable-workflows/.github/workflows/deploy-eks.yml@main
     with:
       image_tag: ${{ inputs.image_tag }}
       environment: production
